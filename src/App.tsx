@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { joinRoom } from 'trystero/mqtt';
+import { useEffect, useRef, useState } from 'react';
+import { joinRoom } from 'trystero/torrent';
 import { Copy, Check, Dices, Wifi } from 'lucide-react';
 import type { GamePhase, GameSpeed, PlayerInternal, PlayerPublic, RoomPublicState } from './types/game';
 import { calculateBaseAnte, createDeck, getOrCreateUserId, rollD8 } from './utils/gameRules';
@@ -455,7 +455,7 @@ export default function App() {
     const room = joinRoom({ appId: 'limit-dice-holdem-v1' }, cleanId);
     roomInstanceRef.current = room;
 
-    const [sendState, getState] = room.makeAction<RoomPublicState>('state');
+    const [sendState, getState] = room.makeAction<any>('state');
     const [sendHand, getHand] = room.makeAction<any>('hand');
     const [sendAction, getAction] = room.makeAction<any>('action');
 
