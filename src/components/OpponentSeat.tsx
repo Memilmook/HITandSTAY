@@ -38,6 +38,9 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
           {isDealer && (
             <span className="text-[10px] bg-amber-500 text-black px-1.5 py-0.5 rounded font-extrabold">선</span>
           )}
+          {player.isBot && (
+            <span className="text-[10px] bg-indigo-600 text-white px-1.5 py-0.5 rounded font-bold">🤖 AI</span>
+          )}
           <span>{player.nickname}</span>
           {!player.connected && <span className="text-xs text-rose-400">(끊김)</span>}
         </div>

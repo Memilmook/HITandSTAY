@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { joinRoom } from 'trystero/mqtt';
-import { Copy, Check, Dices, Wifi } from 'lucide-react';
+import { Bot, Check, Copy, Dices, Trash2, Wifi } from 'lucide-react';
 import type { GamePhase, GameSpeed, PlayerInternal, PlayerPublic, RoomPublicState } from './types/game';
 import { calculateBaseAnte, createDeck, getOrCreateUserId, rollD8 } from './utils/gameRules';
 import { Lobby } from './components/Lobby';
@@ -14,6 +14,9 @@ const SPEED_LABEL: Record<GameSpeed, string> = {
   NORMAL: '보통',
   FAST: '빠름',
 };
+
+const BOT_NAMES = [
+'메밀', '묵', '알파고', '딥블루', '자비스', '터미네이터', '포켓몬', '피카츄'];
 
 export default function App() {
   const [userId] = useState(getOrCreateUserId);
@@ -35,6 +38,7 @@ export default function App() {
 
   const sendActionRef = useRef<((data: any, targetPeer?: string) => void) | null>(null);
   const roomInstanceRef = useRef<any>(null);
+  const botActionTriggerRef = useRef<((botUserId: string, payload: any) => void) | null>(null);
 
   const hostEngineRef = useRef<{
     roomId: string;
@@ -61,6 +65,85 @@ export default function App() {
     }
   }, [roomState?.round]);
 
+  // --- AI 자동 행동 스케줄러 (호스트 전용) ---
+  useEffect(() => {
+    if (!isHost || !roomState || !hostEngineRef.current) return;
+    const engine = hostEngineRef.current;
+
+    const thinkDelay =
+      roomState.gameSpeed === 'SLOW' ? 1400 : roomState.gameSpeed === 'NORMAL' ? 950 : 500;
+
+    // 1. 오픈 카드 선택 단계: 아직 선택 안 한 AI 봇 처리
+    if (roomState.phase === 'SELECT_OPEN' && isDealingReady) {
+      const pendingBot = engine.players.find((p) => p.isBot && !p.isEliminated && !p.hasSelectedOpen);
+      if (pendingBot) {
+        const timer = setTimeout(() => {
+          // 3장 중 중간 크기의 카드를 공개하여 전략적 블러핑
+          const indexed = pendingBot.hand.map((val, idx) => ({ val, idx })).sort((a, b) => a.val - b.val);
+          const chosenIdx = indexed[1]?.idx ?? 0;
+          botActionTriggerRef.current?.(pendingBot.userId, { type: 'SELECT_OPEN', cardIndex: chosenIdx });
+        }, thinkDelay);
+        return () => clearTimeout(timer);
+      }
+    }
+
+    // 2. 베팅 또는 HIT/STAY 단계: 현재 턴이 AI 봇인 경우
+    if (
+      (roomState.phase === 'BETTING_1' || roomState.phase === 'BETTING_2' || roomState.phase === 'ACTION') &&
+      roomState.turnUserId
+    ) {
+      const currentBot = engine.players.find((p) => p.userId === roomState.turnUserId && p.isBot);
+      if (!currentBot || currentBot.isEliminated || currentBot.isFolded) return;
+
+      const timer = setTimeout(() => {
+        const totalSum = currentBot.hand.reduce((a, b) => a + b, 0);
+        const diff = engine.limitNumber - totalSum; // 0 이상이면 안전, 음수면 버스트
+
+        if (roomState.phase === 'ACTION') {
+          // HIT / STAY 판단
+          if (diff >= 4) {
+            botActionTriggerRef.current?.(currentBot.userId, { type: 'CARD_ACTION', action: 'HIT' });
+          } else if (diff === 3 && Math.random() < 0.45) {
+            botActionTriggerRef.current?.(currentBot.userId, { type: 'CARD_ACTION', action: 'HIT' });
+          } else if (diff === -1 && Math.random() < 0.35) {
+            // 한계 1 초과 시 -1 카드 노리기
+            botActionTriggerRef.current?.(currentBot.userId, { type: 'CARD_ACTION', action: 'HIT' });
+          } else {
+            botActionTriggerRef.current?.(currentBot.userId, { type: 'CARD_ACTION', action: 'STAY' });
+          }
+        } else {
+          // BETTING_1 / BETTING_2 판단
+          const callNeed = Math.max(0, engine.highestBet - currentBot.currentBet);
+          const maxAddable = Math.min(currentBot.chips, engine.maxBetCap - currentBot.roundTotalBet);
+
+          // 버스트 상태면 콜 비용이 0이면 체크, 아니면 포기(단 1차 베팅에선 가끔 블러핑)
+          if (diff < 0) {
+            if (callNeed === 0) {
+              botActionTriggerRef.current?.(currentBot.userId, { type: 'BET', action: 'CALL' });
+            } else if (roomState.phase === 'BETTING_1' && Math.random() < 0.25) {
+              botActionTriggerRef.current?.(currentBot.userId, { type: 'BET', action: 'CALL' });
+            } else {
+              botActionTriggerRef.current?.(currentBot.userId, { type: 'BET', action: 'FOLD' });
+            }
+            return;
+          }
+
+          // 한계 숫자에 딱 맞거나 1 차이인 강한 패 -> 레이즈 시도
+          if (diff <= 1 && maxAddable > callNeed && Math.random() < 0.65) {
+            const raiseTo = Math.min(maxAddable, callNeed + Math.max(1, engine.baseAnte));
+            botActionTriggerRef.current?.(currentBot.userId, { type: 'BET', action: 'RAISE', raiseAmount: raiseTo });
+          } else if (diff <= 4 || callNeed <= engine.baseAnte * 2) {
+            botActionTriggerRef.current?.(currentBot.userId, { type: 'BET', action: 'CALL' });
+          } else {
+            botActionTriggerRef.current?.(currentBot.userId, { type: 'BET', action: callNeed === 0 ? 'CALL' : 'FOLD' });
+          }
+        }
+      }, thinkDelay);
+
+      return () => clearTimeout(timer);
+    }
+  }, [isHost, roomState, isDealingReady]);
+
   const syncAllFromHost = (
     sendState: (data: any, peer?: string) => void,
     sendHand: (data: any, peer?: string) => void
@@ -73,10 +156,10 @@ export default function App() {
     const publicPlayers: PlayerPublic[] = engine.players.map((p) => ({
       userId: p.userId,
       nickname: p.nickname,
+      isBot: p.isBot,
       chips: p.chips,
       openCards: p.openCards,
       hiddenCardCount: p.hiddenCards.length,
-      // 쇼다운/게임종료 시 생존자의 모든 카드를 공개
       revealedCards: isShowdown && !p.isEliminated && !p.isFolded ? [...p.openCards, ...p.hiddenCards] : undefined,
       currentBet: p.currentBet,
       roundTotalBet: p.roundTotalBet,
@@ -109,6 +192,7 @@ export default function App() {
     sendState(publicState);
 
     engine.players.forEach((p) => {
+      if (p.isBot) return;
       const handPayload = { hand: p.hand, openCards: p.openCards, hiddenCards: p.hiddenCards };
       if (p.userId === userId) {
         setPrivateHand(handPayload);
@@ -298,6 +382,7 @@ export default function App() {
         p.roundTotalBet += actualAnte;
         engine.pot += actualAnte;
         p.hand = [engine.deck.pop()!, engine.deck.pop()!, engine.deck.pop()!];
+        p.hiddenCards = [...p.hand]; // 오픈 카드 선택 전 뒷면 3장 표시
       }
     });
 
@@ -316,7 +401,41 @@ export default function App() {
 
     const { type, userId: actorId } = payload;
 
-    if (type === 'JOIN') {
+    if (type === 'ADD_BOT' && actorId === engine.hostId) {
+        if (engine.phase !== 'WAITING' || engine.players.length >= 4) return;
+        const usedNames = new Set(engine.players.map((p) => p.nickname));
+        const availableNames = BOT_NAMES.filter((n) => !usedNames.has(n));
+        const botName =
+          availableNames.length > 0
+            ? availableNames[Math.floor(Math.random() * availableNames.length)]
+            : `AI_${Math.floor(100 + Math.random() * 900)}`;
+      engine.players.push({
+        userId: 'bot_' + Math.random().toString(36).substring(2, 8),
+        peerId: 'BOT',
+        nickname: botName,
+        isBot: true,
+        chips: 30,
+        hand: [],
+        openCards: [],
+        hiddenCards: [],
+        currentBet: 0,
+        roundTotalBet: 0,
+        isFolded: false,
+        isEliminated: false,
+        hasSelectedOpen: false,
+        hasActedInPhase: false,
+        connected: true,
+      });
+      addHostLog(`🤖 AI [${botName}] 추가됨`);
+    } else if (type === 'REMOVE_BOT' && actorId === engine.hostId) {
+      if (engine.phase !== 'WAITING') return;
+      const lastBotIdx = [...engine.players].reverse().findIndex((p) => p.isBot);
+      if (lastBotIdx !== -1) {
+        const realIdx = engine.players.length - 1 - lastBotIdx;
+        const removed = engine.players.splice(realIdx, 1)[0];
+        addHostLog(`🗑️ AI [${removed.nickname}] 제거됨`);
+      }
+    } else if (type === 'JOIN') {
       const existing = engine.players.find((p) => p.userId === actorId);
       if (existing) {
         existing.peerId = senderPeerId;
@@ -506,6 +625,10 @@ export default function App() {
         processHostAction({ ...payload, userId }, 'HOST_SELF', sendState, sendHand);
       };
 
+      botActionTriggerRef.current = (botUserId, payload) => {
+        processHostAction({ ...payload, userId: botUserId }, 'BOT', sendState, sendHand);
+      };
+
       getAction((payload, peerId) => {
         processHostAction(payload, peerId, sendState, sendHand);
       });
@@ -586,6 +709,7 @@ export default function App() {
 
   const me = roomState.players.find((p) => p.userId === userId);
   const isMyTurn = roomState.turnUserId === userId;
+  const botCount = roomState.players.filter((p) => p.isBot).length;
 
   return (
     <div className="h-screen overflow-hidden bg-slate-950 text-white flex flex-col">
@@ -626,7 +750,7 @@ export default function App() {
       {/* 메인 테이블 + 우측 로그 */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         <main className="flex-1 min-h-0 overflow-y-auto flex flex-col justify-between p-6 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-emerald-950/40 via-slate-950 to-slate-950">
-          {/* 상대방 좌석: 카드 수에 맞춰 박스가 자동 확장되도록 flex-wrap 사용 */}
+          {/* 상대방 좌석 */}
           <div className="flex flex-wrap justify-center gap-4 max-w-5xl w-full mx-auto">
             {roomState.players
               .filter((p) => p.userId !== userId)
@@ -643,23 +767,44 @@ export default function App() {
               ))}
           </div>
 
-          {/* 중앙 주사위 롤러 및 대기방 / 쇼다운 */}
+          {/* 중앙 대기방 / 주사위 롤러 / 쇼다운 */}
           <div className="my-4 flex flex-col items-center justify-center">
             {roomState.phase === 'WAITING' ? (
-              <div className="text-center bg-slate-900/90 border border-slate-800 p-8 rounded-3xl max-w-md">
+              <div className="text-center bg-slate-900/90 border border-slate-800 p-8 rounded-3xl max-w-md w-full">
                 <h2 className="text-xl font-bold mb-2">플레이어 대기 중 ({roomState.players.length}/4명)</h2>
-                <p className="text-slate-400 text-sm mb-6">
-                  상단의 <strong>초대 URL 복사</strong> 버튼을 눌러 친구들에게 링크를 공유하세요.
-                  {isHost && <span className="block text-amber-400/90 text-xs mt-2">※ 호스트는 게임 중 브라우저를 닫지 마세요!</span>}
+                <p className="text-slate-400 text-sm mb-5">
+                  친구에게 <strong>초대 URL</strong>을 공유하거나, 아래 버튼으로 <strong>AI 봇</strong>을 추가해 바로 시작하세요.
                 </p>
+
                 {isHost ? (
-                  <button
-                    onClick={() => sendActionRef.current?.({ type: 'START_GAME' })}
-                    disabled={roomState.players.length < 2}
-                    className="px-8 py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 font-bold rounded-xl transition"
-                  >
-                    게임 시작하기
-                  </button>
+                  <div className="space-y-3">
+                    {/* AI 봇 추가 / 제거 컨트롤 */}
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        onClick={() => sendActionRef.current?.({ type: 'ADD_BOT' })}
+                        disabled={roomState.players.length >= 4}
+                        className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-sm font-bold rounded-xl transition"
+                      >
+                        <Bot className="w-4 h-4" /> + AI 봇 추가
+                      </button>
+                      {botCount > 0 && (
+                        <button
+                          onClick={() => sendActionRef.current?.({ type: 'REMOVE_BOT' })}
+                          className="flex items-center gap-1 px-3 py-2 bg-slate-800 hover:bg-rose-950 text-rose-300 border border-slate-700 text-xs font-semibold rounded-xl transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> AI 제거
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      onClick={() => sendActionRef.current?.({ type: 'START_GAME' })}
+                      disabled={roomState.players.length < 2}
+                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 font-bold rounded-xl transition shadow-lg"
+                    >
+                      게임 시작하기 ({roomState.players.length}인)
+                    </button>
+                  </div>
                 ) : (
                   <p className="text-amber-400 text-sm animate-pulse">방장이 게임을 시작하기를 기다리고 있습니다...</p>
                 )}

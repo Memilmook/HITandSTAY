@@ -5,6 +5,7 @@ export interface PlayerInternal {
   userId: string;
   peerId: string;
   nickname: string;
+  isBot?: boolean; // AI 플레이어 여부
   chips: number;
   hand: number[];
   openCards: number[];
@@ -21,10 +22,11 @@ export interface PlayerInternal {
 export interface PlayerPublic {
   userId: string;
   nickname: string;
+  isBot?: boolean;
   chips: number;
   openCards: number[];
   hiddenCardCount: number;
-  revealedCards?: number[]; // 쇼다운/게임 종료 시 공개되는 전체 카드
+  revealedCards?: number[];
   currentBet: number;
   roundTotalBet: number;
   isFolded: boolean;

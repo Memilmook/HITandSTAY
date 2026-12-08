@@ -77,9 +77,9 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
                 animate={{ y: 0, x: 0, opacity: 1, scale: 1, rotateY: 0 }}
                 transition={{
                   delay: idx * dealDelay,
-                  duration: 0.5,
+                  duration: 0.6,
                   type: 'spring',
-                  stiffness: roomState.gameSpeed === 'SLOW' ? 140 : 220,
+                  stiffness: roomState.gameSpeed === 'SLOW' ? 130 : 210,
                   damping: 18,
                 }}
                 whileHover={!me.hasSelectedOpen ? { y: -8, scale: 1.05 } : {}}
