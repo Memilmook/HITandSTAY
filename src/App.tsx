@@ -217,6 +217,18 @@ export default function App() {
     }
     return -1;
   };
+  
+// ACTION 단계 전용: 탈락/포기뿐만 아니라 이미 STAY(hasActedInPhase)한 플레이어도 건너뜀
+  const getNextActionIndex = (fromIndex: number): number => {
+    const engine = hostEngineRef.current!;
+    const len = engine.players.length;
+    for (let i = 1; i <= len; i++) {
+      const idx = (fromIndex + i) % len;
+      const p = engine.players[idx];
+      if (!p.isEliminated && !p.isFolded && !p.hasActedInPhase) return idx;
+    }
+    return -1;
+  };
 
   const finalizeEliminations = () => {
     const engine = hostEngineRef.current!;
@@ -322,9 +334,9 @@ export default function App() {
     engine.phase = phase;
     engine.highestBet = 0;
     engine.players.forEach((p) => {
-      p.currentBet = 0;
-      p.lastAction = undefined;
-      p.hasActedInPhase = false;
+    p.currentBet = 0;
+    p.hasActedInPhase = false;
+    if (!p.isFolded) p.lastAction = undefined;
     });
 
     if (!engine.players[engine.dealerIndex].isEliminated && !engine.players[engine.dealerIndex].isFolded) {
@@ -495,14 +507,19 @@ export default function App() {
       const { action, raiseAmount } = payload;
 
       if (action === 'FOLD') {
-     player.isFolded = true;
-     player.hasActedInPhase = true;
-     player.lastAction = { id: String(Date.now() + Math.random()), text: '🏳️ 포기 (FOLD)', tone: 'fold' };
-     addHostLog(`🏳️ ${player.nickname}: 포기`);
-     if (checkSingleSurvivor()) {
-       syncAllFromHost(sendState, sendHand);
-       return;
-     }
+        player.isFolded = true;
+        player.hasActedInPhase = true;
+        player.lastAction = {
+          id: String(Date.now() + Math.random()),
+          text: '🏳️ 포기 (FOLD)',
+          tone: 'fold',
+          persistent: 'ROUND',
+        };
+        addHostLog(`🏳️ ${player.nickname}: 포기`);
+        if (checkSingleSurvivor()) {
+          syncAllFromHost(sendState, sendHand);
+          return;
+        }
    } else if (action === 'CALL') {
      const toCall = Math.min(engine.highestBet - player.currentBet, maxAdditionalAllowed);
      player.chips -= toCall;
@@ -546,42 +563,58 @@ export default function App() {
       } else {
         engine.turnIndex = getNextActiveIndex(engine.turnIndex);
       }
-    } else if (type === 'CARD_ACTION' && engine.phase === 'ACTION') {
+} else if (type === 'CARD_ACTION' && engine.phase === 'ACTION') {
       const player = engine.players[engine.turnIndex];
-      if (!player || player.userId !== actorId) return;
+      if (!player || player.userId !== actorId || player.hasActedInPhase) return;
 
-    if (payload.action === 'HIT') {
-        if (engine.deck.length > 0) {
-          const drawn = engine.deck.pop()!;
-          player.hand.push(drawn);
-          player.openCards.push(drawn);
+      if (payload.action === 'HIT') {
+          if (engine.deck.length > 0) {
+            const drawn = engine.deck.pop()!;
+            player.hand.push(drawn);
+            player.openCards.push(drawn);
+            player.lastAction = {
+              id: String(Date.now() + Math.random()),
+              text: `🃏 HIT (${drawn > 0 ? `+${drawn}` : drawn})`,
+              tone: 'hit',
+              persistent: 'TURN',
+            };
+            addHostLog(`🃏 ${player.nickname}: HIT [${drawn > 0 ? `+${drawn}` : drawn}]`);
+          }
+
+        // 덱이 모두 소진되었다면 전원 자동 STAY 처리 후 2차 베팅 진행
+        if (engine.deck.length === 0) {
+          engine.players.forEach((p) => {
+            if (!p.isEliminated && !p.isFolded) p.hasActedInPhase = true;
+          });
+          addHostLog(`⚠️ 덱 소진 (전원 자동 STAY)`);
+          startBettingPhase('BETTING_2');
+          syncAllFromHost(sendState, sendHand);
+          return;
+        }
+
+        // HIT 후에는 아직 STAY하지 않은 상태(false)를 유지하고 다음 사람에게 턴을 넘김
+        player.hasActedInPhase = false;
+      } else {
+          player.hasActedInPhase = true;
           player.lastAction = {
             id: String(Date.now() + Math.random()),
-            text: `🃏 HIT (${drawn > 0 ? `+${drawn}` : drawn})`,
-            tone: 'hit',
+            text: '✋ STAY',
+            tone: 'neutral',
+            persistent: 'TURN',
           };
-          addHostLog(`🃏 ${player.nickname}: HIT [${drawn > 0 ? `+${drawn}` : drawn}]`);
+          addHostLog(`✋ ${player.nickname}: STAY`);
         }
-        if (engine.deck.length === 0) {
-          player.hasActedInPhase = true;
-          addHostLog(`⚠️ 덱 소진 (자동 STAY)`);
-        } else {
-          player.hasActedInPhase = false;
-        }
-      } else {
-        player.hasActedInPhase = true;
-        player.lastAction = {
-          id: String(Date.now() + Math.random()),
-          text: '✋ STAY',
-          tone: 'neutral',
-        };
-        addHostLog(`✋ ${player.nickname}: STAY`);
-      }
+
       const survivors = engine.players.filter((p) => !p.isEliminated && !p.isFolded);
       if (survivors.every((p) => p.hasActedInPhase)) {
+        // 모든 생존자가 STAY 상태가 되면 2차 베팅으로 이동
         startBettingPhase('BETTING_2');
-      } else if (player.hasActedInPhase) {
-        engine.turnIndex = getNextActiveIndex(engine.turnIndex);
+      } else {
+        // 아직 STAY하지 않은 다음 플레이어에게 턴 이동 (본인 외 다른 사람이 다 STAY했다면 다시 본인에게 돌아옴)
+        const nextIdx = getNextActionIndex(engine.turnIndex);
+        if (nextIdx !== -1) {
+          engine.turnIndex = nextIdx;
+        }
       }
     }
 

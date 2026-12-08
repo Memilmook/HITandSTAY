@@ -31,13 +31,35 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
   const [visibleAction, setVisibleAction] = useState<PlayerActionFeedback | null>(null);
 
   useEffect(() => {
-    if (!player.lastAction) return;
-    setVisibleAction(player.lastAction);
+    const act = player.lastAction;
+    if (!act) {
+      setVisibleAction(null);
+      return;
+    }
+
+    // 1. FOLD(ROUND 유지): 라운드가 끝날 때까지 계속 표시
+    if (act.persistent === 'ROUND') {
+      setVisibleAction(act);
+      return;
+    }
+
+    // 2. HIT / STAY(TURN 유지): ACTION 페이즈에서 본인 차례가 다시 돌아오면 숨김
+    if (act.persistent === 'TURN') {
+      if (phase === 'ACTION' && !isTurn) {
+        setVisibleAction(act);
+      } else {
+        setVisibleAction(null);
+      }
+      return;
+    }
+
+    // 3. 일반 베팅 액션(체크/콜/레이즈): 2.2초 후 자동 소멸
+    setVisibleAction(act);
     const timer = setTimeout(() => {
       setVisibleAction(null);
     }, 2200);
     return () => clearTimeout(timer);
-  }, [player.lastAction?.id]);
+  }, [player.lastAction?.id, phase, isTurn]);
 
   const isShowdown = phase === 'SHOWDOWN' || phase === 'GAME_OVER';
   const showFullHand = isShowdown && player.revealedCards && player.revealedCards.length > 0;
@@ -68,11 +90,7 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
         </span>
       </div>
 
-      {player.isFolded && !player.isEliminated && (
-        <span className="inline-block text-xs bg-rose-950 text-rose-300 px-2 py-0.5 rounded mb-2">포기 (FOLD)</span>
-      )}
-
-      {/* 카드 영역 + 일시적 액션 말풍선 오버레이 */}
+      {/* 카드 영역 + 액션 말풍선 오버레이 */}
       <div className="relative flex flex-wrap items-center gap-2 mt-2 min-h-[56px]">
         <AnimatePresence>
           {visibleAction && (
@@ -82,7 +100,7 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -12, scale: 0.9 }}
               transition={{ duration: 0.22 }}
-              className={`absolute inset-0 z-20 flex items-center justify-center pointer-events-none`}
+              className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
             >
               <div
                 className={`px-3.5 py-1.5 rounded-xl border-2 text-xs font-extrabold shadow-xl whitespace-nowrap backdrop-blur-xs ${

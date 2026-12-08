@@ -5,6 +5,7 @@ export interface PlayerActionFeedback {
   id: string;
   text: string;
   tone: 'neutral' | 'call' | 'raise' | 'fold' | 'hit';
+  persistent?: 'TURN' | 'ROUND'; // TURN: 내 차례가 다시 올 때까지 유지, ROUND: 라운드 끝날 때까지 유지
 }
 
 export interface PlayerInternal {

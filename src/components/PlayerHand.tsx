@@ -53,14 +53,36 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
   const [raiseInput, setRaiseInput] = useState<string>(String(minRaise));
   const [visibleAction, setVisibleAction] = useState<PlayerActionFeedback | null>(null);
 
-  useEffect(() => {
-    if (!me.lastAction) return;
-    setVisibleAction(me.lastAction);
+useEffect(() => {
+    const act = me.lastAction;
+    if (!act) {
+      setVisibleAction(null);
+      return;
+    }
+
+    // 1. FOLD(ROUND 유지): 라운드가 끝날 때까지 계속 표시
+    if (act.persistent === 'ROUND') {
+      setVisibleAction(act);
+      return;
+    }
+
+    // 2. HIT / STAY(TURN 유지): ACTION 페이즈에서 내 차례가 다시 돌아오면 숨김
+    if (act.persistent === 'TURN') {
+      if (roomState.phase === 'ACTION' && !isMyTurn) {
+        setVisibleAction(act);
+      } else {
+        setVisibleAction(null);
+      }
+      return;
+    }
+
+    // 3. 일반 베팅 액션(체크/콜/레이즈): 2.2초 후 자동 소멸
+    setVisibleAction(act);
     const timer = setTimeout(() => {
       setVisibleAction(null);
     }, 2200);
     return () => clearTimeout(timer);
-  }, [me.lastAction?.id]);
+  }, [me.lastAction?.id, roomState.phase, isMyTurn]);
 
   useEffect(() => {
     setIsRaiseOpen(false);
@@ -210,30 +232,47 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
       {(roomState.phase === 'BETTING_1' || roomState.phase === 'BETTING_2') && !me.isFolded && !me.isEliminated && (
         <div className="pt-3 border-t border-slate-800">
           {isMyTurn ? (
-            !isRaiseOpen ? (
-              <div className="flex flex-wrap items-center gap-3">
+           !isRaiseOpen ? (
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   onClick={() => onAction({ type: 'BET', action: 'CALL' })}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-xl text-sm whitespace-nowrap transition"
+                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-xl text-sm whitespace-nowrap transition"
                 >
                   {actualCallAmount === 0 ? '체크 (0칩)' : `콜 (${actualCallAmount}칩)`}
                 </button>
 
                 {canRaise && (
-                  <button
-                    onClick={() => {
-                      setRaiseInput(String(minRaise));
-                      setIsRaiseOpen(true);
-                    }}
-                    className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl text-sm flex items-center gap-1.5 whitespace-nowrap transition shadow-lg shadow-amber-950/40"
-                  >
-                    <Flame className="w-4 h-4" /> 레이즈
-                  </button>
+                  <>
+                    {/* 원클릭 즉시 최소 레이즈 버튼 */}
+                    <button
+                      onClick={() =>
+                        onAction({
+                          type: 'BET',
+                          action: 'RAISE',
+                          raiseAmount: minRaise,
+                        })
+                      }
+                      className="px-4 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold rounded-xl text-sm flex items-center gap-1 whitespace-nowrap transition shadow-lg shadow-orange-950/40"
+                    >
+                      <Flame className="w-4 h-4" /> 빠른 레이즈 (+{minRaise}칩)
+                    </button>
+
+                    {/* 직접 칩 수량 조절 패널 열기 버튼 */}
+                    <button
+                      onClick={() => {
+                        setRaiseInput(String(minRaise));
+                        setIsRaiseOpen(true);
+                      }}
+                      className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl text-sm flex items-center gap-1 whitespace-nowrap transition shadow-lg shadow-amber-950/40"
+                    >
+                      레이즈 설정
+                    </button>
+                  </>
                 )}
 
                 <button
                   onClick={() => onAction({ type: 'BET', action: 'FOLD' })}
-                  className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 font-bold rounded-xl text-sm ml-auto whitespace-nowrap transition"
+                  className="px-4 py-2.5 bg-rose-600 hover:bg-rose-500 font-bold rounded-xl text-sm ml-auto whitespace-nowrap transition"
                 >
                   포기
                 </button>
