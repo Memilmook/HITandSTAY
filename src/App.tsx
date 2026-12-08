@@ -167,8 +167,8 @@ export default function App() {
       isEliminated: p.isEliminated,
       hasSelectedOpen: p.hasSelectedOpen,
       connected: p.connected,
+      lastAction: p.lastAction,
     }));
-
     const turnPlayer = engine.players[engine.turnIndex];
     const publicState: RoomPublicState = {
       roomId: engine.roomId,
@@ -323,6 +323,7 @@ export default function App() {
     engine.highestBet = 0;
     engine.players.forEach((p) => {
       p.currentBet = 0;
+      p.lastAction = undefined;
       p.hasActedInPhase = false;
     });
 
@@ -371,6 +372,7 @@ export default function App() {
       p.hand = [];
       p.openCards = [];
       p.hiddenCards = [];
+      p.lastAction = undefined;
       p.currentBet = 0;
       p.roundTotalBet = 0;
       p.isFolded = p.isEliminated;
@@ -493,35 +495,46 @@ export default function App() {
       const { action, raiseAmount } = payload;
 
       if (action === 'FOLD') {
-        player.isFolded = true;
-        player.hasActedInPhase = true;
-        addHostLog(`🏳️ ${player.nickname}: 포기`);
-        if (checkSingleSurvivor()) {
-          syncAllFromHost(sendState, sendHand);
-          return;
-        }
-      } else if (action === 'CALL') {
-        const toCall = Math.min(engine.highestBet - player.currentBet, maxAdditionalAllowed);
-        player.chips -= toCall;
-        player.currentBet += toCall;
-        player.roundTotalBet += toCall;
-        engine.pot += toCall;
-        player.hasActedInPhase = true;
-        addHostLog(toCall === 0 ? `✅ ${player.nickname}: 체크` : `✅ ${player.nickname}: ${toCall}칩 콜`);
-      } else if (action === 'RAISE') {
-        const addChips = Math.min(raiseAmount || 1, maxAdditionalAllowed);
-        if (addChips <= engine.highestBet - player.currentBet) return;
-        player.chips -= addChips;
-        player.currentBet += addChips;
-        player.roundTotalBet += addChips;
-        engine.pot += addChips;
-        engine.highestBet = player.currentBet;
-        engine.players.forEach((p) => {
-          if (!p.isEliminated && !p.isFolded) p.hasActedInPhase = false;
-        });
-        player.hasActedInPhase = true;
-        addHostLog(`🔥 ${player.nickname}: ${player.currentBet}칩 레이즈`);
-      }
+     player.isFolded = true;
+     player.hasActedInPhase = true;
+     player.lastAction = { id: String(Date.now() + Math.random()), text: '🏳️ 포기 (FOLD)', tone: 'fold' };
+     addHostLog(`🏳️ ${player.nickname}: 포기`);
+     if (checkSingleSurvivor()) {
+       syncAllFromHost(sendState, sendHand);
+       return;
+     }
+   } else if (action === 'CALL') {
+     const toCall = Math.min(engine.highestBet - player.currentBet, maxAdditionalAllowed);
+     player.chips -= toCall;
+     player.currentBet += toCall;
+     player.roundTotalBet += toCall;
+     engine.pot += toCall;
+     player.hasActedInPhase = true;
+     player.lastAction = {
+       id: String(Date.now() + Math.random()),
+       text: toCall === 0 ? '✅ 체크 (0칩)' : `✅ 콜 (+${toCall}칩)`,
+       tone: toCall === 0 ? 'neutral' : 'call',
+     };
+     addHostLog(toCall === 0 ? `✅ ${player.nickname}: 체크` : `✅ ${player.nickname}: ${toCall}칩 콜`);
+   } else if (action === 'RAISE') {
+     const addChips = Math.min(raiseAmount || 1, maxAdditionalAllowed);
+     if (addChips <= engine.highestBet - player.currentBet) return;
+     player.chips -= addChips;
+     player.currentBet += addChips;
+     player.roundTotalBet += addChips;
+     engine.pot += addChips;
+     engine.highestBet = player.currentBet;
+     engine.players.forEach((p) => {
+       if (!p.isEliminated && !p.isFolded) p.hasActedInPhase = false;
+     });
+     player.hasActedInPhase = true;
+     player.lastAction = {
+       id: String(Date.now() + Math.random()),
+       text: `🔥 레이즈 (+${addChips}칩)`,
+       tone: 'raise',
+     };
+     addHostLog(`🔥 ${player.nickname}: +${addChips}칩 레이즈 (총 ${player.currentBet}칩)`);
+   }
 
       const survivors = engine.players.filter((p) => !p.isEliminated && !p.isFolded);
       const isBettingDone = survivors.every(
@@ -537,11 +550,16 @@ export default function App() {
       const player = engine.players[engine.turnIndex];
       if (!player || player.userId !== actorId) return;
 
-      if (payload.action === 'HIT') {
+    if (payload.action === 'HIT') {
         if (engine.deck.length > 0) {
           const drawn = engine.deck.pop()!;
           player.hand.push(drawn);
           player.openCards.push(drawn);
+          player.lastAction = {
+            id: String(Date.now() + Math.random()),
+            text: `🃏 HIT (${drawn > 0 ? `+${drawn}` : drawn})`,
+            tone: 'hit',
+          };
           addHostLog(`🃏 ${player.nickname}: HIT [${drawn > 0 ? `+${drawn}` : drawn}]`);
         }
         if (engine.deck.length === 0) {
@@ -552,9 +570,13 @@ export default function App() {
         }
       } else {
         player.hasActedInPhase = true;
+        player.lastAction = {
+          id: String(Date.now() + Math.random()),
+          text: '✋ STAY',
+          tone: 'neutral',
+        };
         addHostLog(`✋ ${player.nickname}: STAY`);
       }
-
       const survivors = engine.players.filter((p) => !p.isEliminated && !p.isFolded);
       if (survivors.every((p) => p.hasActedInPhase)) {
         startBettingPhase('BETTING_2');

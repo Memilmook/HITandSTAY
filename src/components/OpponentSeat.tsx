@@ -1,7 +1,7 @@
-import React from 'react';
-import { motion } from 'framer-motion';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Clock, Coins } from 'lucide-react';
-import type { GamePhase, PlayerPublic } from '../types/game';
+import type { GamePhase, PlayerActionFeedback, PlayerPublic } from '../types/game';
 
 interface OpponentSeatProps {
   player: PlayerPublic;
@@ -12,6 +12,14 @@ interface OpponentSeatProps {
   isDealingReady: boolean;
 }
 
+const TONE_STYLE: Record<PlayerActionFeedback['tone'], string> = {
+  neutral: 'bg-slate-800/95 border-slate-500 text-slate-100',
+  call: 'bg-emerald-900/95 border-emerald-400 text-emerald-100',
+  raise: 'bg-amber-500/95 border-amber-200 text-slate-950 font-black',
+  fold: 'bg-rose-900/95 border-rose-400 text-rose-100',
+  hit: 'bg-indigo-700/95 border-indigo-300 text-white',
+};
+
 export const OpponentSeat: React.FC<OpponentSeatProps> = ({
   player,
   phase,
@@ -20,12 +28,23 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
   isDealer,
   isDealingReady,
 }) => {
+  const [visibleAction, setVisibleAction] = useState<PlayerActionFeedback | null>(null);
+
+  useEffect(() => {
+    if (!player.lastAction) return;
+    setVisibleAction(player.lastAction);
+    const timer = setTimeout(() => {
+      setVisibleAction(null);
+    }, 2200);
+    return () => clearTimeout(timer);
+  }, [player.lastAction?.id]);
+
   const isShowdown = phase === 'SHOWDOWN' || phase === 'GAME_OVER';
   const showFullHand = isShowdown && player.revealedCards && player.revealedCards.length > 0;
 
   return (
     <div
-      className={`min-w-[210px] w-fit max-w-full p-4 rounded-2xl border transition ${
+      className={`relative min-w-[210px] w-fit max-w-full p-4 rounded-2xl border transition ${
         player.isEliminated
           ? 'bg-slate-900/40 border-slate-800 opacity-45'
           : isTurn
@@ -53,11 +72,31 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
         <span className="inline-block text-xs bg-rose-950 text-rose-300 px-2 py-0.5 rounded mb-2">포기 (FOLD)</span>
       )}
 
-      {/* 카드 영역: shrink-0으로 카드 크기 고정 + flex-wrap으로 박스 자동 확장 */}
-      <div className="flex flex-wrap items-center gap-2 mt-2 min-h-[56px]">
+      {/* 카드 영역 + 일시적 액션 말풍선 오버레이 */}
+      <div className="relative flex flex-wrap items-center gap-2 mt-2 min-h-[56px]">
+        <AnimatePresence>
+          {visibleAction && (
+            <motion.div
+              key={visibleAction.id}
+              initial={{ opacity: 0, y: 10, scale: 0.8 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.9 }}
+              transition={{ duration: 0.22 }}
+              className={`absolute inset-0 z-20 flex items-center justify-center pointer-events-none`}
+            >
+              <div
+                className={`px-3.5 py-1.5 rounded-xl border-2 text-xs font-extrabold shadow-xl whitespace-nowrap backdrop-blur-xs ${
+                  TONE_STYLE[visibleAction.tone]
+                }`}
+              >
+                {visibleAction.text}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {isDealingReady && !player.isEliminated && (
           showFullHand ? (
-            // 쇼다운 종료 시 패 전체 공개
             player.revealedCards!.map((c, idx) => (
               <motion.div
                 key={`rev-${round}-${idx}`}
@@ -71,7 +110,6 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
             ))
           ) : (
             <>
-              {/* 공개된 카드 */}
               {player.openCards.map((c, idx) => (
                 <motion.div
                   key={`open-${round}-${idx}`}
@@ -84,7 +122,6 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
                 </motion.div>
               ))}
 
-              {/* 비공개 카드 */}
               {Array.from({ length: player.hiddenCardCount }).map((_, idx) => (
                 <motion.div
                   key={`hidden-${round}-${idx}`}

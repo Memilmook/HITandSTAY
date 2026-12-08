@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Coins, Eye, Flame, ShieldAlert } from 'lucide-react';
-import type { GameSpeed, PlayerPublic, RoomPublicState } from '../types/game';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Check, ChevronDown, ChevronUp, Coins, Eye, Flame, ShieldAlert, X } from 'lucide-react';
+import type { GameSpeed, PlayerActionFeedback, PlayerPublic, RoomPublicState } from '../types/game';
 
 interface PlayerHandProps {
   me: PlayerPublic;
@@ -18,6 +18,14 @@ const DEAL_DELAY_SEC: Record<GameSpeed, number> = {
   FAST: 0.08,
 };
 
+const TONE_STYLE: Record<PlayerActionFeedback['tone'], string> = {
+  neutral: 'bg-slate-800/95 border-slate-400 text-slate-100',
+  call: 'bg-emerald-900/95 border-emerald-400 text-emerald-100',
+  raise: 'bg-amber-500/95 border-amber-200 text-slate-950 font-black',
+  fold: 'bg-rose-900/95 border-rose-400 text-rose-100',
+  hit: 'bg-indigo-700/95 border-indigo-300 text-white',
+};
+
 export const PlayerHand: React.FC<PlayerHandProps> = ({
   me,
   roomState,
@@ -26,7 +34,6 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
   isDealingReady,
   onAction,
 }) => {
-  const [raiseInput, setRaiseInput] = useState<number>(1);
   const dealDelay = DEAL_DELAY_SEC[roomState.gameSpeed] || 0.2;
 
   const myTotalSum =
@@ -35,14 +42,57 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
       : [...privateHand.openCards, ...privateHand.hiddenCards].reduce((a, b) => a + b, 0);
 
   const isMyBust = roomState.limitNumber > 0 && myTotalSum > roomState.limitNumber;
+
   const callNeed = Math.max(0, roomState.highestBet - me.currentBet);
   const maxAddable = Math.min(me.chips, roomState.maxBetCap - me.roundTotalBet);
   const actualCallAmount = Math.min(callNeed, maxAddable);
-  const canRaise = maxAddable > callNeed;
+  const minRaise = callNeed + 1;
+  const canRaise = maxAddable >= minRaise;
+
+  const [isRaiseOpen, setIsRaiseOpen] = useState<boolean>(false);
+  const [raiseInput, setRaiseInput] = useState<string>(String(minRaise));
+  const [visibleAction, setVisibleAction] = useState<PlayerActionFeedback | null>(null);
+
+  useEffect(() => {
+    if (!me.lastAction) return;
+    setVisibleAction(me.lastAction);
+    const timer = setTimeout(() => {
+      setVisibleAction(null);
+    }, 2200);
+    return () => clearTimeout(timer);
+  }, [me.lastAction?.id]);
+
+  useEffect(() => {
+    setIsRaiseOpen(false);
+    setRaiseInput(String(minRaise));
+  }, [isMyTurn, roomState.phase, minRaise]);
+
+  const clampRaise = (val: number): number => {
+    if (Number.isNaN(val)) return minRaise;
+    return Math.max(minRaise, Math.min(maxAddable, Math.floor(val)));
+  };
+
+  const parsedRaise = clampRaise(Number(raiseInput));
+
+  const adjustRaise = (delta: number) => {
+    const current = Number.isNaN(Number(raiseInput)) ? minRaise : Number(raiseInput);
+    setRaiseInput(String(clampRaise(current + delta)));
+  };
+
+  const handleConfirmRaise = () => {
+    if (!canRaise) return;
+    const finalAmount = clampRaise(Number(raiseInput));
+    onAction({
+      type: 'BET',
+      action: 'RAISE',
+      raiseAmount: finalAmount,
+    });
+    setIsRaiseOpen(false);
+  };
 
   return (
-    /* 카드 수에 맞춰 박스가 자동으로 커지도록 w-fit min-w-[340px] max-w-full 적용 */
     <div className="w-fit min-w-[340px] max-w-full mx-auto bg-slate-900/95 border border-slate-800 rounded-2xl p-5 transition-all">
+      {/* 상단 내 정보 및 합계 표시 */}
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
         <div className="flex items-center gap-3 whitespace-nowrap">
           {roomState.dealerUserId === me.userId && (
@@ -66,8 +116,29 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
         )}
       </div>
 
-      {/* 카드 패 영역: 모든 카드에 shrink-0 적용하여 크기 고정 */}
-      <div className="flex flex-wrap items-center gap-3 mb-4 min-h-[96px]">
+      {/* 카드 패 영역 + 일시적 액션 말풍선 */}
+      <div className="relative flex flex-wrap items-center gap-3 mb-4 min-h-[96px]">
+        <AnimatePresence>
+          {visibleAction && (
+            <motion.div
+              key={visibleAction.id}
+              initial={{ opacity: 0, y: 12, scale: 0.8 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -14, scale: 0.9 }}
+              transition={{ duration: 0.22 }}
+              className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
+            >
+              <div
+                className={`px-4 py-2 rounded-2xl border-2 text-sm font-extrabold shadow-2xl whitespace-nowrap backdrop-blur-xs ${
+                  TONE_STYLE[visibleAction.tone]
+                }`}
+              >
+                {visibleAction.text}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {roomState.phase === 'SELECT_OPEN' ? (
           isDealingReady ? (
             privateHand.hand.map((card, idx) => (
@@ -128,65 +199,149 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
         )}
       </div>
 
+      {/* 오픈 카드 선택 안내 */}
       {roomState.phase === 'SELECT_OPEN' && isDealingReady && (
         <p className="text-sm text-amber-300">
-          {me.hasSelectedOpen
-            ? '다른 플레이어 선택 대기 중...'
-            : '👆 공개할 카드 1장을 선택하세요'}
+          {me.hasSelectedOpen ? '다른 플레이어 선택 대기 중...' : '👆 공개할 카드 1장을 선택하세요'}
         </p>
       )}
 
+      {/* 베팅 액션 영역 */}
       {(roomState.phase === 'BETTING_1' || roomState.phase === 'BETTING_2') && !me.isFolded && !me.isEliminated && (
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800">
+        <div className="pt-3 border-t border-slate-800">
           {isMyTurn ? (
-            <>
-              <button
-                onClick={() => onAction({ type: 'BET', action: 'CALL' })}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-xl text-sm whitespace-nowrap"
-              >
-                {actualCallAmount === 0 ? '체크 (0칩)' : `콜 (${actualCallAmount}칩)`}
-              </button>
+            !isRaiseOpen ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={() => onAction({ type: 'BET', action: 'CALL' })}
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-xl text-sm whitespace-nowrap transition"
+                >
+                  {actualCallAmount === 0 ? '체크 (0칩)' : `콜 (${actualCallAmount}칩)`}
+                </button>
 
-              {canRaise && (
-                <div className="flex items-center gap-1.5 bg-slate-800 p-1 rounded-xl border border-slate-700">
-                  <input
-                    type="number"
-                    min={callNeed + 1}
-                    max={maxAddable}
-                    value={raiseInput}
-                    onChange={(e) => setRaiseInput(Number(e.target.value))}
-                    className="w-16 px-2 py-1.5 bg-slate-900 rounded-lg text-center font-bold text-sm"
-                  />
+                {canRaise && (
                   <button
-                    onClick={() =>
-                      onAction({
-                        type: 'BET',
-                        action: 'RAISE',
-                        raiseAmount: Math.max(callNeed + 1, Math.min(raiseInput, maxAddable)),
-                      })
-                    }
-                    className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-lg text-sm flex items-center gap-1 whitespace-nowrap"
+                    onClick={() => {
+                      setRaiseInput(String(minRaise));
+                      setIsRaiseOpen(true);
+                    }}
+                    className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-xl text-sm flex items-center gap-1.5 whitespace-nowrap transition shadow-lg shadow-amber-950/40"
                   >
                     <Flame className="w-4 h-4" /> 레이즈
                   </button>
-                </div>
-              )}
+                )}
 
-              <button
-                onClick={() => onAction({ type: 'BET', action: 'FOLD' })}
-                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 font-bold rounded-xl text-sm ml-auto whitespace-nowrap"
-              >
-                포기
-              </button>
-            </>
+                <button
+                  onClick={() => onAction({ type: 'BET', action: 'FOLD' })}
+                  className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 font-bold rounded-xl text-sm ml-auto whitespace-nowrap transition"
+                >
+                  포기
+                </button>
+              </div>
+            ) : (
+              <div className="bg-slate-950/90 border border-amber-500/50 rounded-2xl p-3.5 space-y-3">
+                <div className="flex items-center justify-between text-xs text-slate-400">
+                  <span className="font-bold text-amber-400 flex items-center gap-1">
+                    <Flame className="w-3.5 h-3.5" /> 추가 베팅할 칩 설정
+                  </span>
+                  <span>
+                    최소 <strong className="text-slate-200">{minRaise}</strong> ~ 최대{' '}
+                    <strong className="text-rose-400">{maxAddable}</strong>칩
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRaiseInput(String(minRaise))}
+                    className="px-2.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-lg text-xs border border-slate-700 transition"
+                  >
+                    0 (최소)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustRaise(1)}
+                    disabled={parsedRaise >= maxAddable}
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-300 font-bold rounded-lg text-xs border border-slate-700 transition"
+                  >
+                    +1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustRaise(5)}
+                    disabled={parsedRaise >= maxAddable}
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-300 font-bold rounded-lg text-xs border border-slate-700 transition"
+                  >
+                    +5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustRaise(10)}
+                    disabled={parsedRaise >= maxAddable}
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-300 font-bold rounded-lg text-xs border border-slate-700 transition"
+                  >
+                    +10
+                  </button>
+
+                  <div className="flex items-center bg-slate-900 border border-slate-700 rounded-xl overflow-hidden ml-auto">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={minRaise}
+                      max={maxAddable}
+                      value={raiseInput}
+                      onChange={(e) => setRaiseInput(e.target.value)}
+                      onBlur={() => setRaiseInput(String(clampRaise(Number(raiseInput))))}
+                      className="w-16 px-2 py-1.5 bg-transparent text-center font-black text-base text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <div className="flex flex-col border-l border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => adjustRaise(1)}
+                        disabled={parsedRaise >= maxAddable}
+                        className="px-2 py-0.5 hover:bg-slate-800 disabled:opacity-30 text-slate-300 transition"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustRaise(-1)}
+                        disabled={parsedRaise <= minRaise}
+                        className="px-2 py-0.5 hover:bg-slate-800 disabled:opacity-30 text-slate-300 border-t border-slate-800 transition"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsRaiseOpen(false)}
+                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl text-xs flex items-center gap-1 transition"
+                  >
+                    <X className="w-3.5 h-3.5" /> 취소
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmRaise}
+                    className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-black font-extrabold rounded-xl text-xs flex items-center gap-1.5 shadow-md transition"
+                  >
+                    <Check className="w-4 h-4" /> 완료 ({parsedRaise}칩 레이즈)
+                  </button>
+                </div>
+              </div>
+            )
           ) : (
             <span className="text-sm text-slate-400 animate-pulse">상대방 베팅 대기 중...</span>
           )}
         </div>
       )}
 
+      {/* HIT / STAY 액션 영역 */}
       {roomState.phase === 'ACTION' && !me.isFolded && !me.isEliminated && (
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800">
+        <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-800">
           {isMyTurn ? (
             <>
               <button

@@ -1,11 +1,17 @@
 export type GamePhase = 'WAITING' | 'SELECT_OPEN' | 'BETTING_1' | 'ACTION' | 'BETTING_2' | 'SHOWDOWN' | 'GAME_OVER';
 export type GameSpeed = 'SLOW' | 'NORMAL' | 'FAST';
 
+export interface PlayerActionFeedback {
+  id: string;
+  text: string;
+  tone: 'neutral' | 'call' | 'raise' | 'fold' | 'hit';
+}
+
 export interface PlayerInternal {
   userId: string;
   peerId: string;
   nickname: string;
-  isBot?: boolean; // AI 플레이어 여부
+  isBot?: boolean;
   chips: number;
   hand: number[];
   openCards: number[];
@@ -17,6 +23,7 @@ export interface PlayerInternal {
   hasSelectedOpen: boolean;
   hasActedInPhase: boolean;
   connected: boolean;
+  lastAction?: PlayerActionFeedback;
 }
 
 export interface PlayerPublic {
@@ -33,6 +40,7 @@ export interface PlayerPublic {
   isEliminated: boolean;
   hasSelectedOpen: boolean;
   connected: boolean;
+  lastAction?: PlayerActionFeedback;
 }
 
 export interface RoomPublicState {
