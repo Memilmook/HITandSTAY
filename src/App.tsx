@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { joinRoom } from 'trystero/torrent';
+import { joinRoom } from 'trystero/mqtt';
 import { Copy, Check, Dices, Wifi } from 'lucide-react';
 import type { GamePhase, GameSpeed, PlayerInternal, PlayerPublic, RoomPublicState } from './types/game';
 import { calculateBaseAnte, createDeck, getOrCreateUserId, rollD8 } from './utils/gameRules';
@@ -68,12 +68,16 @@ export default function App() {
     const engine = hostEngineRef.current;
     if (!engine) return;
 
+    const isShowdown = engine.phase === 'SHOWDOWN' || engine.phase === 'GAME_OVER';
+
     const publicPlayers: PlayerPublic[] = engine.players.map((p) => ({
       userId: p.userId,
       nickname: p.nickname,
       chips: p.chips,
       openCards: p.openCards,
       hiddenCardCount: p.hiddenCards.length,
+      // 쇼다운/게임종료 시 생존자의 모든 카드를 공개
+      revealedCards: isShowdown && !p.isEliminated && !p.isFolded ? [...p.openCards, ...p.hiddenCards] : undefined,
       currentBet: p.currentBet,
       roundTotalBet: p.roundTotalBet,
       isFolded: p.isFolded,
@@ -135,13 +139,13 @@ export default function App() {
     engine.players.forEach((p) => {
       if (!p.isEliminated && p.chips <= 0) {
         p.isEliminated = true;
-        addHostLog(`💀 ${p.nickname}님이 칩을 모두 잃어 탈락했습니다.`);
+        addHostLog(`💀 ${p.nickname} 탈락`);
       }
     });
     const alive = engine.players.filter((p) => !p.isEliminated);
     if (alive.length <= 1) {
       engine.phase = 'GAME_OVER';
-      addHostLog(`👑 최종 우승: ${alive[0]?.nickname}!`);
+      addHostLog(`👑 최종 우승: ${alive[0]?.nickname}`);
     }
   };
 
@@ -150,12 +154,14 @@ export default function App() {
     const survivors = engine.players.filter((p) => !p.isEliminated && !p.isFolded);
     if (survivors.length === 1) {
       const winner = survivors[0];
+      const allCards = [...winner.openCards, ...winner.hiddenCards];
+      const sum = allCards.reduce((a, b) => a + b, 0);
       winner.chips += engine.pot;
-      addHostLog(`🎉 전원 기권! ${winner.nickname}님이 팟 ${engine.pot}칩을 획득했습니다.`);
+      addHostLog(`🎉 기권승: ${winner.nickname} (+${engine.pot}칩)`);
       engine.lastShowdownResult = {
-        winners: [{ userId: winner.userId, nickname: winner.nickname, sum: '-', cardCount: winner.openCards.length + winner.hiddenCards.length }],
+        winners: [{ userId: winner.userId, nickname: winner.nickname, allCards, sum, cardCount: allCards.length }],
         pot: engine.pot,
-        reason: '기권승',
+        reason: '전원 기권승',
         details: [],
       };
       engine.pot = 0;
@@ -198,13 +204,13 @@ export default function App() {
       player.chips += share + (idx === 0 ? remainder : 0);
     });
 
-    const winnerNames = winners.map((w) => `${w.nickname}(합:${w.sum}, ${w.cardCount}장)`).join(', ');
-    addHostLog(`🏆 쇼다운 결과! 승자: ${winnerNames} — 팟 ${engine.pot}칩 획득!`);
+    const winnerNames = winners.map((w) => `${w.nickname}(${w.sum})`).join(', ');
+    addHostLog(`🏆 승리: ${winnerNames} (+${engine.pot}칩)`);
 
     engine.lastShowdownResult = {
       winners,
       pot: engine.pot,
-      reason: best.isBust ? '전원 버스트(최소 초과자 승리)' : '한계 숫자 근접 승리',
+      reason: best.isBust ? '전원 초과 (최소 초과 승)' : '한계 숫자 근접 승리',
       details: evaluations,
     };
     engine.pot = 0;
@@ -221,7 +227,7 @@ export default function App() {
       } else {
         engine.turnIndex = getNextActiveIndex(engine.dealerIndex);
       }
-      addHostLog(`🃏 카드 액션(HIT / STAY) 페이즈 시작!`);
+      addHostLog(`🃏 HIT / STAY 시작`);
     } else if (engine.phase === 'BETTING_2') {
       resolveShowdown();
     }
@@ -246,11 +252,11 @@ export default function App() {
       (p) => !p.isEliminated && !p.isFolded && p.roundTotalBet < engine.maxBetCap && p.chips > 0
     );
     if (!canAnyoneBet) {
-      addHostLog(`⚡ 모든 플레이어가 최대 베팅 한도에 도달하여 베팅을 건너뜁니다.`);
+      addHostLog(`⚡ 베팅 한도 도달 (스킵)`);
       advancePhaseAfterBetting();
       return;
     }
-    addHostLog(`💰 ${phase === 'BETTING_1' ? '1차' : '2차'} 베팅 시작! (${engine.players[engine.turnIndex].nickname}님 차례)`);
+    addHostLog(`💰 ${phase === 'BETTING_1' ? '1차' : '2차'} 베팅 시작`);
   };
 
   const startRoundHost = () => {
@@ -258,7 +264,7 @@ export default function App() {
     const activePlayers = engine.players.filter((p) => !p.isEliminated);
     if (activePlayers.length <= 1) {
       engine.phase = 'GAME_OVER';
-      addHostLog(`🏆 게임 종료! 최종 우승자: ${activePlayers[0]?.nickname || '없음'}`);
+      addHostLog(`👑 최종 우승: ${activePlayers[0]?.nickname || '없음'}`);
       return;
     }
 
@@ -296,7 +302,7 @@ export default function App() {
     });
 
     engine.phase = 'SELECT_OPEN';
-    addHostLog(`🎲 ${engine.round}라운드 시작! 한계 숫자: [${engine.limitNumber}], 기본 베팅: ${actualAnte}칩 (베팅 상한: ${engine.maxBetCap}칩)`);
+    addHostLog(`🎲 [${engine.round}R] 한계:${engine.limitNumber} / 기본:${actualAnte}칩`);
   };
 
   const processHostAction = (
@@ -316,7 +322,7 @@ export default function App() {
         existing.peerId = senderPeerId;
         existing.connected = true;
         if (payload.nickname) existing.nickname = payload.nickname;
-        addHostLog(`🔄 ${existing.nickname}님이 재연결되었습니다.`);
+        addHostLog(`🔄 ${existing.nickname} 재접속`);
       } else {
         if (engine.phase !== 'WAITING' || engine.players.length >= 4) return;
         engine.players.push({
@@ -335,7 +341,7 @@ export default function App() {
           hasActedInPhase: false,
           connected: true,
         });
-        addHostLog(`👋 ${payload.nickname}님이 P2P로 입장했습니다.`);
+        addHostLog(`👋 ${payload.nickname} 입장`);
       }
     } else if (type === 'START_GAME' && actorId === engine.hostId) {
       if (engine.players.length < 2) return;
@@ -355,7 +361,7 @@ export default function App() {
       player.openCards = [chosen];
       player.hiddenCards = player.hand.filter((_, idx) => idx !== payload.cardIndex);
       player.hasSelectedOpen = true;
-      addHostLog(`👁️ ${player.nickname}님이 공개 카드를 선택했습니다.`);
+      addHostLog(`👁️ ${player.nickname}: [${chosen > 0 ? `+${chosen}` : chosen}] 공개`);
 
       if (engine.players.every((p) => p.isEliminated || p.hasSelectedOpen)) {
         startBettingPhase('BETTING_1');
@@ -370,7 +376,7 @@ export default function App() {
       if (action === 'FOLD') {
         player.isFolded = true;
         player.hasActedInPhase = true;
-        addHostLog(`🏳️ ${player.nickname}님이 포기(FOLD)했습니다.`);
+        addHostLog(`🏳️ ${player.nickname}: 포기`);
         if (checkSingleSurvivor()) {
           syncAllFromHost(sendState, sendHand);
           return;
@@ -382,7 +388,7 @@ export default function App() {
         player.roundTotalBet += toCall;
         engine.pot += toCall;
         player.hasActedInPhase = true;
-        addHostLog(toCall === 0 ? `✅ ${player.nickname}님이 체크(Check)했습니다.` : `✅ ${player.nickname}님이 ${toCall}칩 콜(Call)했습니다.`);
+        addHostLog(toCall === 0 ? `✅ ${player.nickname}: 체크` : `✅ ${player.nickname}: ${toCall}칩 콜`);
       } else if (action === 'RAISE') {
         const addChips = Math.min(raiseAmount || 1, maxAdditionalAllowed);
         if (addChips <= engine.highestBet - player.currentBet) return;
@@ -395,7 +401,7 @@ export default function App() {
           if (!p.isEliminated && !p.isFolded) p.hasActedInPhase = false;
         });
         player.hasActedInPhase = true;
-        addHostLog(`🔥 ${player.nickname}님이 총 ${player.currentBet}칩으로 레이즈(Raise)했습니다!`);
+        addHostLog(`🔥 ${player.nickname}: ${player.currentBet}칩 레이즈`);
       }
 
       const survivors = engine.players.filter((p) => !p.isEliminated && !p.isFolded);
@@ -417,26 +423,23 @@ export default function App() {
           const drawn = engine.deck.pop()!;
           player.hand.push(drawn);
           player.openCards.push(drawn);
-          addHostLog(`🃏 ${player.nickname}님이 HIT! 공개 카드 [${drawn > 0 ? `+${drawn}` : drawn}] 획득. (계속 선택 가능)`);
+          addHostLog(`🃏 ${player.nickname}: HIT [${drawn > 0 ? `+${drawn}` : drawn}]`);
         }
-
-        // 덱이 바닥났으면 자동 STAY 처리, 아니면 STAY를 누를 때까지 본인 턴 유지
         if (engine.deck.length === 0) {
           player.hasActedInPhase = true;
-          addHostLog(`⚠️ 덱의 카드가 모두 소진되어 ${player.nickname}님이 자동 STAY 됩니다.`);
+          addHostLog(`⚠️ 덱 소진 (자동 STAY)`);
         } else {
           player.hasActedInPhase = false;
         }
       } else {
         player.hasActedInPhase = true;
-        addHostLog(`✋ ${player.nickname}님이 STAY를 선택했습니다.`);
+        addHostLog(`✋ ${player.nickname}: STAY`);
       }
 
       const survivors = engine.players.filter((p) => !p.isEliminated && !p.isFolded);
       if (survivors.every((p) => p.hasActedInPhase)) {
         startBettingPhase('BETTING_2');
       } else if (player.hasActedInPhase) {
-        // STAY를 눌렀을 때만 다음 사람에게 턴을 넘김
         engine.turnIndex = getNextActiveIndex(engine.turnIndex);
       }
     }
@@ -496,7 +499,7 @@ export default function App() {
         turnIndex: 0,
         highestBet: 0,
         lastShowdownResult: null,
-        logs: [`방(${cleanId})이 생성되었습니다. (게임 속도: ${SPEED_LABEL[speed]})`],
+        logs: [`방 생성 (${SPEED_LABEL[speed]})`],
       };
 
       sendActionRef.current = (payload) => {
@@ -517,7 +520,7 @@ export default function App() {
         const p = hostEngineRef.current?.players.find((pl) => pl.peerId === peerId);
         if (p) {
           p.connected = false;
-          addHostLog(`⚠️ ${p.nickname}님과의 P2P 연결이 끊어졌습니다.`);
+          addHostLog(`⚠️ ${p.nickname} 연결 끊김`);
           syncAllFromHost(sendState, sendHand);
         }
       });
@@ -585,7 +588,6 @@ export default function App() {
   const isMyTurn = roomState.turnUserId === userId;
 
   return (
-    /* 전체 화면을 h-screen overflow-hidden으로 고정하여 바깥쪽 스크롤 방지 */
     <div className="h-screen overflow-hidden bg-slate-950 text-white flex flex-col">
       {/* 상단 헤더 */}
       <header className="shrink-0 bg-slate-900/90 border-b border-slate-800 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
@@ -621,20 +623,22 @@ export default function App() {
         </div>
       </header>
 
-      {/* 메인 테이블 + 우측 로그 컨테이너 (min-h-0 필수) */}
+      {/* 메인 테이블 + 우측 로그 */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         <main className="flex-1 min-h-0 overflow-y-auto flex flex-col justify-between p-6 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-emerald-950/40 via-slate-950 to-slate-950">
-          {/* 상대방 좌석 */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-4xl w-full mx-auto">
+          {/* 상대방 좌석: 카드 수에 맞춰 박스가 자동 확장되도록 flex-wrap 사용 */}
+          <div className="flex flex-wrap justify-center gap-4 max-w-5xl w-full mx-auto">
             {roomState.players
               .filter((p) => p.userId !== userId)
               .map((p) => (
                 <OpponentSeat
                   key={p.userId}
                   player={p}
+                  phase={roomState.phase}
                   round={roomState.round}
                   isTurn={roomState.turnUserId === p.userId}
                   isDealer={roomState.dealerUserId === p.userId}
+                  isDealingReady={isDealingReady}
                 />
               ))}
           </div>
@@ -692,18 +696,18 @@ export default function App() {
           )}
         </main>
 
-        {/* 우측 로그 사이드바 (로그 영역 내부에만 스크롤 생성) */}
-        <aside className="w-full lg:w-80 h-48 lg:h-auto shrink-0 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 p-4 flex flex-col overflow-hidden">
-          <h3 className="shrink-0 text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
-            실시간 P2P 진행 로그
+        {/* 우측 간결 로그 사이드바 */}
+        <aside className="w-full lg:w-72 h-44 lg:h-auto shrink-0 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 p-4 flex flex-col overflow-hidden">
+          <h3 className="shrink-0 text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">
+            진행 로그
           </h3>
 
-          {/* 로그 리스트 스크롤 영역 */}
-          <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-2 text-xs">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5 text-xs">
             {roomState.logs.map((log, i) => (
               <div
                 key={i}
-                className="p-2.5 bg-slate-950/70 rounded-lg text-slate-300 border border-slate-800/80 leading-relaxed"
+                className="px-2.5 py-1.5 bg-slate-950/70 rounded-lg text-slate-300 border border-slate-800/70 truncate"
+                title={log}
               >
                 {log}
               </div>
@@ -711,9 +715,9 @@ export default function App() {
           </div>
 
           <div className="shrink-0 mt-3 bg-slate-950 p-3 rounded-xl border border-slate-800 text-[11px] text-slate-400">
-            <div className="font-bold text-slate-300 mb-1">📋 덱 구성 (총 35장)</div>
-            <div>+7(1장), +6(2장), +5(3장), +4(4장)</div>
-            <div>+3(5장), +2(6장), +1(7장), -1(7장)</div>
+            <div className="font-bold text-slate-300 mb-1">📋 덱 (35장)</div>
+            <div>+7(1) +6(2) +5(3) +4(4)</div>
+            <div>+3(5) +2(6) +1(7) -1(7)</div>
           </div>
         </aside>
       </div>

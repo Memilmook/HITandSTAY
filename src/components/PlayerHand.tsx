@@ -41,9 +41,10 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
   const canRaise = maxAddable > callNeed;
 
   return (
-    <div className="max-w-3xl w-full mx-auto bg-slate-900/95 border border-slate-800 rounded-2xl p-5">
+    /* 카드 수에 맞춰 박스가 자동으로 커지도록 w-fit min-w-[340px] max-w-full 적용 */
+    <div className="w-fit min-w-[340px] max-w-full mx-auto bg-slate-900/95 border border-slate-800 rounded-2xl p-5 transition-all">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 whitespace-nowrap">
           {roomState.dealerUserId === me.userId && (
             <span className="text-xs bg-amber-500 text-black px-2 py-0.5 rounded font-extrabold">선 플레이어</span>
           )}
@@ -55,27 +56,28 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
 
         {roomState.phase !== 'WAITING' && isDealingReady && (
           <div
-            className={`px-3 py-1 rounded-lg text-sm font-bold flex items-center gap-1.5 ${
+            className={`px-3 py-1 rounded-lg text-sm font-bold flex items-center gap-1.5 whitespace-nowrap ${
               isMyBust ? 'bg-rose-950 text-rose-400 border border-rose-700' : 'bg-slate-800 text-emerald-400'
             }`}
           >
             {isMyBust && <ShieldAlert className="w-4 h-4" />}
-            내 카드 합계: {myTotalSum} / 한계 {roomState.limitNumber}
+            합계: {myTotalSum} / 한계 {roomState.limitNumber}
           </div>
         )}
       </div>
 
-      {/* 카드 패 영역 */}
+      {/* 카드 패 영역: 모든 카드에 shrink-0 적용하여 크기 고정 */}
       <div className="flex flex-wrap items-center gap-3 mb-4 min-h-[96px]">
         {roomState.phase === 'SELECT_OPEN' ? (
           isDealingReady ? (
             privateHand.hand.map((card, idx) => (
               <motion.button
                 key={`deal-${roomState.round}-${idx}`}
-                initial={{ y: -150, x: 80 - idx * 60, opacity: 0, scale: 0.4, rotate: -15 }}
-                animate={{ y: 0, x: 0, opacity: 1, scale: 1, rotate: 0 }}
+                initial={{ y: -150, x: 80 - idx * 60, opacity: 0, scale: 0.4, rotateY: 180 }}
+                animate={{ y: 0, x: 0, opacity: 1, scale: 1, rotateY: 0 }}
                 transition={{
                   delay: idx * dealDelay,
+                  duration: 0.5,
                   type: 'spring',
                   stiffness: roomState.gameSpeed === 'SLOW' ? 140 : 220,
                   damping: 18,
@@ -83,7 +85,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
                 whileHover={!me.hasSelectedOpen ? { y: -8, scale: 1.05 } : {}}
                 disabled={me.hasSelectedOpen}
                 onClick={() => onAction({ type: 'SELECT_OPEN', cardIndex: idx })}
-                className="relative w-16 h-24 bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-900 rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg cursor-pointer"
+                className="shrink-0 relative w-16 h-24 bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-900 rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg cursor-pointer"
               >
                 <span>{card > 0 ? `+${card}` : card}</span>
                 {!me.hasSelectedOpen && (
@@ -95,7 +97,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
             ))
           ) : (
             <div className="text-sm text-amber-400/80 animate-pulse flex items-center gap-2 h-24">
-              🎲 딜러가 주사위를 굴려 한계 숫자를 정하는 중...
+              🎲 한계 숫자를 정하는 중...
             </div>
           )
         ) : (
@@ -103,20 +105,20 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
             {privateHand.openCards.map((card, idx) => (
               <motion.div
                 key={`o-${roomState.round}-${idx}`}
-                initial={{ y: -40, opacity: 0, scale: 0.8 }}
+                initial={{ y: -30, opacity: 0, scale: 0.8 }}
                 animate={{ y: 0, opacity: 1, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-                className="relative w-16 h-24 bg-white text-slate-900 rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg"
+                className="shrink-0 relative w-16 h-24 bg-white text-slate-900 rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg"
               >
                 <span>{card > 0 ? `+${card}` : card}</span>
-                <span className="text-[10px] font-bold text-emerald-600 mt-1">공개됨</span>
+                <span className="text-[10px] font-bold text-emerald-600 mt-1">공개</span>
               </motion.div>
             ))}
             {privateHand.hiddenCards.map((card, idx) => (
               <motion.div
                 key={`h-${roomState.round}-${idx}`}
                 layout
-                className="relative w-16 h-24 bg-slate-800 border-2 border-indigo-500/60 text-white rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg"
+                className="shrink-0 relative w-16 h-24 bg-slate-800 border-2 border-indigo-500/60 text-white rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg"
               >
                 <span>{card > 0 ? `+${card}` : card}</span>
                 <span className="text-[10px] font-semibold text-indigo-300 mt-1">비공개</span>
@@ -126,12 +128,11 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
         )}
       </div>
 
-      {/* 안내 문구 및 액션 버튼 */}
       {roomState.phase === 'SELECT_OPEN' && isDealingReady && (
         <p className="text-sm text-amber-300">
           {me.hasSelectedOpen
-            ? '다른 플레이어가 공개할 카드를 선택할 때까지 대기 중...'
-            : '👆 분배된 3장의 카드 중 상대방에게 공개할 1장을 클릭하세요!'}
+            ? '다른 플레이어 선택 대기 중...'
+            : '👆 공개할 카드 1장을 선택하세요'}
         </p>
       )}
 
@@ -141,7 +142,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
             <>
               <button
                 onClick={() => onAction({ type: 'BET', action: 'CALL' })}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-xl text-sm"
+                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-xl text-sm whitespace-nowrap"
               >
                 {actualCallAmount === 0 ? '체크 (0칩)' : `콜 (${actualCallAmount}칩)`}
               </button>
@@ -164,7 +165,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
                         raiseAmount: Math.max(callNeed + 1, Math.min(raiseInput, maxAddable)),
                       })
                     }
-                    className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-lg text-sm flex items-center gap-1"
+                    className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded-lg text-sm flex items-center gap-1 whitespace-nowrap"
                   >
                     <Flame className="w-4 h-4" /> 레이즈
                   </button>
@@ -173,39 +174,36 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
 
               <button
                 onClick={() => onAction({ type: 'BET', action: 'FOLD' })}
-                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 font-bold rounded-xl text-sm ml-auto"
+                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 font-bold rounded-xl text-sm ml-auto whitespace-nowrap"
               >
-                포기 (FOLD)
+                포기
               </button>
             </>
           ) : (
-            <span className="text-sm text-slate-400 animate-pulse">상대방의 베팅 결정을 기다리는 중...</span>
+            <span className="text-sm text-slate-400 animate-pulse">상대방 베팅 대기 중...</span>
           )}
         </div>
       )}
 
- {roomState.phase === 'ACTION' && !me.isFolded && !me.isEliminated && (
+      {roomState.phase === 'ACTION' && !me.isFolded && !me.isEliminated && (
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800">
           {isMyTurn ? (
             <>
               <button
                 onClick={() => onAction({ type: 'CARD_ACTION', action: 'HIT' })}
-                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 font-bold rounded-xl text-sm"
+                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 font-bold rounded-xl text-sm whitespace-nowrap"
               >
-                HIT (공개 카드 1장 더 받기)
+                HIT (+1장)
               </button>
               <button
                 onClick={() => onAction({ type: 'CARD_ACTION', action: 'STAY' })}
-                className="px-6 py-2.5 bg-slate-700 hover:bg-slate-600 font-bold rounded-xl text-sm"
+                className="px-6 py-2.5 bg-slate-700 hover:bg-slate-600 font-bold rounded-xl text-sm whitespace-nowrap"
               >
-                STAY (여기서 멈추기)
+                STAY (멈춤)
               </button>
-              <span className="text-xs text-slate-400">
-                ※ STAY를 누르기 전까지 계속 HIT할 수 있습니다.
-              </span>
             </>
           ) : (
-            <span className="text-sm text-slate-400 animate-pulse">상대방이 HIT / STAY를 선택하는 중...</span>
+            <span className="text-sm text-slate-400 animate-pulse">상대방 HIT / STAY 대기 중...</span>
           )}
         </div>
       )}

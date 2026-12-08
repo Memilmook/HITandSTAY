@@ -24,6 +24,7 @@ export interface PlayerPublic {
   chips: number;
   openCards: number[];
   hiddenCardCount: number;
+  revealedCards?: number[]; // 쇼다운/게임 종료 시 공개되는 전체 카드
   currentBet: number;
   roundTotalBet: number;
   isFolded: boolean;

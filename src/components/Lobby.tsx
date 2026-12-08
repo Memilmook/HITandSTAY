@@ -32,20 +32,20 @@ export const Lobby: React.FC<LobbyProps> = ({
       <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
         <div className="flex items-center justify-center gap-3 mb-2">
           <Dices className="w-9 h-9 text-emerald-400" />
-          <h1 className="text-2xl font-bold tracking-tight">LIMIT DICE P2P</h1>
+          <h1 className="text-2xl font-bold tracking-tight">히트 앤 스테이</h1>
         </div>
         <p className="text-slate-400 text-xs text-center mb-6 flex items-center justify-center gap-1.5">
-          <Wifi className="w-3.5 h-3.5 text-emerald-400" /> 서버 없는 완전 무서버 WebRTC 멀티플레이어
+          <Wifi className="w-3.5 h-3.5 text-emerald-400" /> 친구들과 함께 즐기세요
         </p>
 
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-400 uppercase mb-1">닉네임</label>
+            <label className="block text-xs font-semibold text-slate-400 uppercase mb-1">닉네임*</label>
             <input
               type="text"
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
-              placeholder="게임에서 사용할 닉네임"
+              placeholder="닉네임을 입력하세요"
               className="w-full px-4 py-3 bg-slate-800 border border-slate-700 rounded-xl focus:outline-none focus:border-emerald-500"
             />
           </div>
