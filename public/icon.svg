@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#064e3b" />
+      <stop offset="50%" stop-color="#022c22" />
+      <stop offset="100%" stop-color="#020617" />
+    </linearGradient>
+    <linearGradient id="diceGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect x="16" y="16" width="480" height="480" rx="98" fill="none" stroke="#10b981" stroke-opacity="0.3" stroke-width="6" />
+
+  
+  <g transform="translate(275, 225) rotate(14)">
+    <rect x="-75" y="-105" width="150" height="210" rx="22" fill="#1e293b" stroke="#6366f1" stroke-width="8" />
+    <text x="0" y="18" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="64" fill="#a5b4fc" text-anchor="middle">+7</text>
+  </g>
+
+  
+  <g transform="translate(215, 265) rotate(-8)">
+    <polygon points="0,-135 125,0 0,135 -125,0" fill="url(#diceGrad)" stroke="#ecfdf5" stroke-width="8" stroke-linejoin="round" />
+    <polygon points="0,-135 125,0 0,30 -125,0" fill="#ffffff" fill-opacity="0.15" />
+    <text x="0" y="24" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="88" fill="#020617" text-anchor="middle">8</text>
+  </g>
+
+  
+  <circle cx="385" cy="390" r="46" fill="url(#goldGrad)" stroke="#78350f" stroke-width="6" />
+  <circle cx="385" cy="390" r="32" fill="none" stroke="#78350f" stroke-width="3" stroke-dasharray="8 6" />
+  <text x="385" y="403" font-family="system-ui, -apple-system, sans-serif" font-weight="900" font-size="34" fill="#451a03" text-anchor="middle">$</text>
+</svg>
