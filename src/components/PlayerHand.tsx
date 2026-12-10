@@ -35,7 +35,18 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({
   onAction,
 }) => {
   const dealDelay = DEAL_DELAY_SEC[roomState.gameSpeed] || 0.2;
+  const totalMyCards =
+  roomState.phase === 'SELECT_OPEN'
+    ? privateHand.hand.length
+    : privateHand.openCards.length + privateHand.hiddenCards.length;
 
+  const getMyCardSizeClass = () => {
+    if (totalMyCards >= 7) return 'w-10 h-14 sm:w-12 sm:h-16 text-sm sm:text-base rounded-lg';
+    if (totalMyCards >= 5) return 'w-12 h-16 sm:w-14 sm:h-20 text-base sm:text-xl rounded-xl';
+    return 'w-14 h-20 sm:w-16 sm:h-24 text-xl sm:text-2xl rounded-xl';
+  };
+
+  const myCardSizeClass = getMyCardSizeClass();
   const myTotalSum =
     roomState.phase === 'SELECT_OPEN'
       ? privateHand.hand.reduce((a, b) => a + b, 0)
@@ -138,89 +149,92 @@ useEffect(() => {
         )}
       </div>
 
-      {/* 카드 패 영역 + 일시적 액션 말풍선 */}
-      <div className="relative flex flex-wrap items-center gap-3 mb-4 min-h-[96px]">
-        <AnimatePresence>
-          {visibleAction && (
-            <motion.div
-              key={visibleAction.id}
-              initial={{ opacity: 0, y: 12, scale: 0.8 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -14, scale: 0.9 }}
-              transition={{ duration: 0.22 }}
-              className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
-            >
-              <div
-                className={`px-4 py-2 rounded-2xl border-2 text-sm font-extrabold shadow-2xl whitespace-nowrap backdrop-blur-xs ${
-                  TONE_STYLE[visibleAction.tone]
-                }`}
-              >
-                {visibleAction.text}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+{/* 카드 패 영역 */}
+   <div
+     className={`relative flex flex-wrap items-center ${
+       totalMyCards >= 6 ? 'gap-1.5' : 'gap-2.5 sm:gap-3'
+     } mb-3 sm:mb-4 min-h-[80px] sm:min-h-[96px]`}
+   >
+     <AnimatePresence>
+       {visibleAction && (
+         <motion.div
+           key={visibleAction.id}
+           initial={{ opacity: 0, y: 12, scale: 0.8 }}
+           animate={{ opacity: 1, y: 0, scale: 1 }}
+           exit={{ opacity: 0, y: -14, scale: 0.9 }}
+           transition={{ duration: 0.22 }}
+           className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
+         >
+           <div
+             className={`px-4 py-2 rounded-2xl border-2 text-xs sm:text-sm font-extrabold shadow-2xl whitespace-nowrap backdrop-blur-xs ${
+               TONE_STYLE[visibleAction.tone]
+             }`}
+           >
+             {visibleAction.text}
+           </div>
+         </motion.div>
+       )}
+     </AnimatePresence>
 
-        {roomState.phase === 'SELECT_OPEN' ? (
-          isDealingReady ? (
-            privateHand.hand.map((card, idx) => (
-              <motion.button
-                key={`deal-${roomState.round}-${idx}`}
-                initial={{ y: -150, x: 80 - idx * 60, opacity: 0, scale: 0.4, rotateY: 180 }}
-                animate={{ y: 0, x: 0, opacity: 1, scale: 1, rotateY: 0 }}
-                transition={{
-                  delay: idx * dealDelay,
-                  duration: 0.6,
-                  type: 'spring',
-                  stiffness: roomState.gameSpeed === 'SLOW' ? 130 : 210,
-                  damping: 18,
-                }}
-                whileHover={!me.hasSelectedOpen ? { y: -8, scale: 1.05 } : {}}
-                disabled={me.hasSelectedOpen}
-                onClick={() => onAction({ type: 'SELECT_OPEN', cardIndex: idx })}
-                className="shrink-0 relative w-16 h-24 bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-900 rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg cursor-pointer"
-              >
-                <span>{card > 0 ? `+${card}` : card}</span>
-                {!me.hasSelectedOpen && (
-                  <span className="text-[10px] font-bold text-indigo-600 mt-1 flex items-center gap-0.5">
-                    <Eye className="w-3 h-3" /> 공개선택
-                  </span>
-                )}
-              </motion.button>
-            ))
-          ) : (
-            <div className="text-sm text-amber-400/80 animate-pulse flex items-center gap-2 h-24">
-              🎲 한계 숫자를 정하는 중...
-            </div>
-          )
-        ) : (
-          <>
-            {privateHand.openCards.map((card, idx) => (
-              <motion.div
-                key={`o-${roomState.round}-${idx}`}
-                initial={{ y: -30, opacity: 0, scale: 0.8 }}
-                animate={{ y: 0, opacity: 1, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-                className="shrink-0 relative w-16 h-24 bg-white text-slate-900 rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg"
-              >
-                <span>{card > 0 ? `+${card}` : card}</span>
-                <span className="text-[10px] font-bold text-emerald-600 mt-1">공개</span>
-              </motion.div>
-            ))}
-            {privateHand.hiddenCards.map((card, idx) => (
-              <motion.div
-                key={`h-${roomState.round}-${idx}`}
-                layout
-                className="shrink-0 relative w-16 h-24 bg-slate-800 border-2 border-indigo-500/60 text-white rounded-xl flex flex-col items-center justify-center font-black text-2xl shadow-lg"
-              >
-                <span>{card > 0 ? `+${card}` : card}</span>
-                <span className="text-[10px] font-semibold text-indigo-300 mt-1">비공개</span>
-              </motion.div>
-            ))}
-          </>
-        )}
-      </div>
-
+     {roomState.phase === 'SELECT_OPEN' ? (
+       isDealingReady ? (
+         privateHand.hand.map((card, idx) => (
+           <motion.button
+             key={`deal-${roomState.round}-${idx}`}
+             initial={{ y: -150, x: 80 - idx * 60, opacity: 0, scale: 0.4, rotateY: 180 }}
+             animate={{ y: 0, x: 0, opacity: 1, scale: 1, rotateY: 0 }}
+             transition={{
+               delay: idx * dealDelay,
+               duration: 0.6,
+               type: 'spring',
+               stiffness: roomState.gameSpeed === 'SLOW' ? 130 : 210,
+               damping: 18,
+             }}
+             whileHover={!me.hasSelectedOpen ? { y: -8, scale: 1.05 } : {}}
+             disabled={me.hasSelectedOpen}
+             onClick={() => onAction({ type: 'SELECT_OPEN', cardIndex: idx })}
+             className={`shrink-0 relative ${myCardSizeClass} bg-white hover:bg-amber-100 disabled:opacity-50 text-slate-900 flex flex-col items-center justify-center font-black shadow-lg cursor-pointer`}
+           >
+             <span>{card > 0 ? `+${card}` : card}</span>
+             {!me.hasSelectedOpen && (
+               <span className="text-[9px] sm:text-[10px] font-bold text-indigo-600 mt-0.5 flex items-center gap-0.5">
+                 <Eye className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> 공개선택
+               </span>
+             )}
+           </motion.button>
+         ))
+       ) : (
+         <div className="text-sm text-amber-400/80 animate-pulse flex items-center gap-2 h-20 sm:h-24">
+           🎲 한계 숫자를 정하는 중...
+         </div>
+       )
+     ) : (
+       <>
+         {privateHand.openCards.map((card, idx) => (
+           <motion.div
+             key={`o-${roomState.round}-${idx}`}
+             initial={{ y: -30, opacity: 0, scale: 0.8 }}
+             animate={{ y: 0, opacity: 1, scale: 1 }}
+             transition={{ type: 'spring', stiffness: 200, damping: 20 }}
+             className={`shrink-0 relative ${myCardSizeClass} bg-white text-slate-900 flex flex-col items-center justify-center font-black shadow-lg`}
+           >
+             <span>{card > 0 ? `+${card}` : card}</span>
+             <span className="text-[9px] sm:text-[10px] font-bold text-emerald-600 mt-0.5">공개</span>
+           </motion.div>
+         ))}
+         {privateHand.hiddenCards.map((card, idx) => (
+           <motion.div
+             key={`h-${roomState.round}-${idx}`}
+             layout
+             className={`shrink-0 relative ${myCardSizeClass} bg-slate-800 border-2 border-indigo-500/60 text-white flex flex-col items-center justify-center font-black shadow-lg`}
+           >
+             <span>{card > 0 ? `+${card}` : card}</span>
+             <span className="text-[9px] sm:text-[10px] font-semibold text-indigo-300 mt-0.5">비공개</span>
+           </motion.div>
+         ))}
+       </>
+     )}
+   </div>
       {/* 오픈 카드 선택 안내 */}
       {roomState.phase === 'SELECT_OPEN' && isDealingReady && (
         <p className="text-sm text-amber-300">

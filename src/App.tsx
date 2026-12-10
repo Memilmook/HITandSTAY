@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { joinRoom } from 'trystero/mqtt';
-import { Bot, Check, Copy, Dices, Trash2, Wifi } from 'lucide-react';
+import { Bot, Check, ChevronDown, ChevronUp, Copy, Dices, Info, ScrollText, Trash2, Wifi, X } from 'lucide-react';
 import type { GamePhase, GameSpeed, PlayerInternal, PlayerPublic, RoomPublicState } from './types/game';
 import { calculateBaseAnte, createDeck, getOrCreateUserId, rollD8 } from './utils/gameRules';
 import { Lobby } from './components/Lobby';
@@ -35,6 +35,8 @@ export default function App() {
   });
   const [copied, setCopied] = useState(false);
   const [isDealingReady, setIsDealingReady] = useState<boolean>(false);
+  const [showRoomInfo, setShowRoomInfo] = useState<boolean>(false);
+  const [showLogs, setShowLogs] = useState<boolean>(false);
 
   const sendActionRef = useRef<((data: any, targetPeer?: string) => void) | null>(null);
   const roomInstanceRef = useRef<any>(null);
@@ -767,78 +769,148 @@ export default function App() {
   const botCount = roomState.players.filter((p) => p.isBot).length;
 
   return (
-    <div className="h-screen overflow-hidden bg-slate-950 text-white flex flex-col">
-      {/* 상단 헤더 */}
-      <header className="shrink-0 bg-slate-900/90 border-b border-slate-800 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="font-bold text-emerald-400 flex items-center gap-1.5">
-            <Dices className="w-5 h-5" /> ROOM: {roomState.roomId}
-          </span>
-          <span className="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full flex items-center gap-1">
-            <Wifi className="w-3 h-3 text-emerald-400" /> {isHost ? 'HOST' : 'P2P'} ({peerCount + 1}명)
-          </span>
-          <span className="text-[11px] bg-indigo-950 text-indigo-300 border border-indigo-800/60 px-2 py-0.5 rounded-full">
-            속도: {SPEED_LABEL[roomState.gameSpeed]}
-          </span>
+    <div className="h-[100dvh] overflow-hidden bg-slate-950 text-white flex flex-col">
+      {/* 상단 슬림 헤더 + 토글 버튼 */}
+      <header className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 sm:px-6 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          {/* 좌측: 방 정보 토글 버튼 + PC용 인라인 정보 */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRoomInfo((prev) => !prev)}
+              className={`flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg border transition ${
+                showRoomInfo
+                  ? 'bg-emerald-950/80 border-emerald-500 text-emerald-300'
+                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+              }`}
+            >
+              <Info className="w-3.5 h-3.5 text-emerald-400" />
+              <span>방 정보</span>
+              {showRoomInfo ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+
+            {/* 데스크톱(md 이상)에서는 방 코드와 초대 복사 버튼을 바로 노출 */}
+            <div className="hidden md:flex items-center gap-2.5">
+              <span className="font-bold text-emerald-400 flex items-center gap-1 text-sm">
+                <Dices className="w-4 h-4" /> {roomState.roomId}
+              </span>
+              <span className="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full flex items-center gap-1">
+                <Wifi className="w-3 h-3 text-emerald-400" /> {isHost ? 'HOST' : 'P2P'} ({peerCount + 1}명)
+              </span>
+              <button
+                onClick={copyInviteLink}
+                className="flex items-center gap-1 text-xs bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg border border-slate-700 transition"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? '복사됨!' : '초대 URL'}
+              </button>
+            </div>
+          </div>
+
+          {/* 중앙: 라운드 / 기본 베팅 / 상한선 (모바일에서도 한눈에 보이도록 압축) */}
+          <div className="flex items-center gap-2.5 sm:gap-5 text-xs sm:text-sm">
+            <div>
+              <span className="text-slate-400 hidden sm:inline">라운드: </span>
+              <strong className="text-amber-400">{roomState.round}R</strong>
+            </div>
+            <div>
+              <span className="text-slate-400">기본: </span>
+              <strong className="text-slate-200">{roomState.baseAnte}칩</strong>
+            </div>
+            <div>
+              <span className="text-slate-400">상한: </span>
+              <strong className="text-rose-400">{roomState.maxBetCap}칩</strong>
+            </div>
+          </div>
+
+          {/* 우측: 모바일용 진행 로그 토글 버튼 */}
           <button
-            onClick={copyInviteLink}
-            className="flex items-center gap-1.5 text-xs bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg border border-slate-700 transition"
+            type="button"
+            onClick={() => setShowLogs((prev) => !prev)}
+            className={`lg:hidden flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-lg border transition ${
+              showLogs
+                ? 'bg-indigo-950/90 border-indigo-400 text-indigo-200'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+            }`}
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied ? '링크 복사됨!' : '초대 URL 복사'}
+            <ScrollText className="w-3.5 h-3.5 text-indigo-400" />
+            <span>로그</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-6 text-sm">
-          <div>
-            라운드: <strong className="text-amber-400">{roomState.round}R</strong>
+        {/* 토글 시 펼쳐지는 방 상세 정보 및 초대 URL 복사 바 */}
+        {showRoomInfo && (
+          <div className="mt-2.5 pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-emerald-400 flex items-center gap-1">
+                <Dices className="w-4 h-4" /> ROOM: {roomState.roomId}
+              </span>
+              <span className="bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full flex items-center gap-1">
+                <Wifi className="w-3 h-3 text-emerald-400" /> {isHost ? 'HOST' : 'P2P'} ({peerCount + 1}명)
+              </span>
+              <span className="bg-indigo-950 text-indigo-300 border border-indigo-800/60 px-2 py-0.5 rounded-full">
+                속도: {SPEED_LABEL[roomState.gameSpeed]}
+              </span>
+            </div>
+
+            <button
+              onClick={copyInviteLink}
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg transition"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? '링크 복사됨!' : '초대 URL 복사'}
+            </button>
           </div>
-          <div>
-            기본 베팅: <strong className="text-slate-200">{roomState.baseAnte}칩</strong>
-          </div>
-          <div>
-            베팅 상한(Cap): <strong className="text-rose-400">{roomState.maxBetCap}칩</strong>
-          </div>
-        </div>
+        )}
       </header>
 
-      {/* 메인 테이블 + 우측 로그 */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        <main className="flex-1 min-h-0 overflow-y-auto flex flex-col justify-between p-6 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-emerald-950/40 via-slate-950 to-slate-950">
-          {/* 상대방 좌석 */}
-          <div className="flex flex-wrap justify-center gap-4 max-w-5xl w-full mx-auto">
-            {roomState.players
-              .filter((p) => p.userId !== userId)
-              .map((p) => (
-                <OpponentSeat
-                  key={p.userId}
-                  player={p}
-                  phase={roomState.phase}
-                  round={roomState.round}
-                  isTurn={roomState.turnUserId === p.userId}
-                  isDealer={roomState.dealerUserId === p.userId}
-                  isDealingReady={isDealingReady}
-                />
-              ))}
-          </div>
+      {/* 메인 테이블 + 로그 영역 */}
+      <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        <main className="flex-1 min-h-0 overflow-y-auto flex flex-col justify-between p-3 sm:p-6 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-emerald-950/40 via-slate-950 to-slate-950">
+         {/* 상대방 좌석: 인원수에 따라 1열 / 2열 / 3열 자동 배치 */}
+          {(() => {
+            const opponents = roomState.players.filter((p) => p.userId !== userId);
+            const gridClass =
+              opponents.length === 1
+                ? 'flex justify-center'
+                : opponents.length === 2
+                ? 'grid grid-cols-2 gap-2 sm:gap-4'
+                : 'grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-4';
+
+            return (
+              <div className={`${gridClass} max-w-5xl w-full mx-auto`}>
+                {opponents.map((p) => (
+                  <OpponentSeat
+                    key={p.userId}
+                    player={p}
+                    opponentCount={opponents.length}
+                    phase={roomState.phase}
+                    round={roomState.round}
+                    isTurn={roomState.turnUserId === p.userId}
+                    isDealer={roomState.dealerUserId === p.userId}
+                    isDealingReady={isDealingReady}
+                  />
+                ))}
+              </div>
+            );
+          })()}
 
           {/* 중앙 대기방 / 주사위 롤러 / 쇼다운 */}
-          <div className="my-4 flex flex-col items-center justify-center">
+          <div className="my-2 sm:my-4 flex flex-col items-center justify-center">
             {roomState.phase === 'WAITING' ? (
-              <div className="text-center bg-slate-900/90 border border-slate-800 p-8 rounded-3xl max-w-md w-full">
-                <h2 className="text-xl font-bold mb-2">플레이어 대기 중 ({roomState.players.length}/4명)</h2>
-                <p className="text-slate-400 text-sm mb-5">
-                  친구에게 <strong>초대 URL</strong>을 공유하거나, 아래 버튼으로 <strong>AI 봇</strong>을 추가해 바로 시작하세요.
+              <div className="text-center bg-slate-900/90 border border-slate-800 p-5 sm:p-8 rounded-3xl max-w-md w-full">
+                <h2 className="text-lg sm:text-xl font-bold mb-2">플레이어 대기 중 ({roomState.players.length}/4명)</h2>
+                <p className="text-slate-400 text-xs sm:text-sm mb-4">
+                  상단 <strong>방 정보 → 초대 URL 복사</strong>로 친구를 초대하거나 <strong>AI 봇</strong>을 추가하세요.
                 </p>
 
                 {isHost ? (
                   <div className="space-y-3">
-                    {/* AI 봇 추가 / 제거 컨트롤 */}
                     <div className="flex items-center justify-center gap-2">
                       <button
                         onClick={() => sendActionRef.current?.({ type: 'ADD_BOT' })}
                         disabled={roomState.players.length >= 4}
-                        className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-sm font-bold rounded-xl transition"
+                        className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-xs sm:text-sm font-bold rounded-xl transition"
                       >
                         <Bot className="w-4 h-4" /> + AI 봇 추가
                       </button>
@@ -855,13 +927,13 @@ export default function App() {
                     <button
                       onClick={() => sendActionRef.current?.({ type: 'START_GAME' })}
                       disabled={roomState.players.length < 2}
-                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 font-bold rounded-xl transition shadow-lg"
+                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-500 font-bold rounded-xl transition shadow-lg text-sm sm:text-base"
                     >
                       게임 시작하기 ({roomState.players.length}인)
                     </button>
                   </div>
                 ) : (
-                  <p className="text-amber-400 text-sm animate-pulse">방장이 게임을 시작하기를 기다리고 있습니다...</p>
+                  <p className="text-amber-400 text-xs sm:text-sm animate-pulse">방장이 게임을 시작하기를 기다리고 있습니다...</p>
                 )}
               </div>
             ) : (
@@ -896,8 +968,42 @@ export default function App() {
           )}
         </main>
 
-        {/* 우측 간결 로그 사이드바 */}
-        <aside className="w-full lg:w-72 h-44 lg:h-auto shrink-0 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 p-4 flex flex-col overflow-hidden">
+        {/* 모바일용 진행 로그 팝업 드로어 (showLogs가 true일 때만 표시) */}
+        {showLogs && (
+          <div className="lg:hidden absolute inset-x-0 bottom-0 z-30 h-64 bg-slate-900/98 border-t-2 border-indigo-500/60 p-4 flex flex-col shadow-2xl backdrop-blur-md">
+            <div className="shrink-0 flex items-center justify-between mb-2.5">
+              <h3 className="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
+                <ScrollText className="w-3.5 h-3.5" /> 진행 로그 & 덱 구성
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowLogs(false)}
+                className="p-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5 text-xs">
+              {roomState.logs.map((log, i) => (
+                <div
+                  key={i}
+                  className="px-2.5 py-1.5 bg-slate-950/80 rounded-lg text-slate-300 border border-slate-800/70"
+                >
+                  {log}
+                </div>
+              ))}
+            </div>
+
+            <div className="shrink-0 mt-2 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
+              <span className="font-bold text-slate-300">📋 덱(35장):</span>
+              <span>+7(1) +6(2) +5(3) +4(4) +3(5) +2(6) +1(7) -1(7)</span>
+            </div>
+          </div>
+        )}
+
+        {/* 데스크톱(lg 이상) 고정 우측 로그 사이드바 */}
+        <aside className="hidden lg:flex w-72 shrink-0 bg-slate-900 border-l border-slate-800 p-4 flex-col overflow-hidden">
           <h3 className="shrink-0 text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">
             진행 로그
           </h3>
