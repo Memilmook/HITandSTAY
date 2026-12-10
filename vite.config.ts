@@ -18,8 +18,8 @@ export default defineConfig({
         skipWaiting: true,
       },
       manifest: {
-        name: 'LIMIT DICE Holdem',
-        short_name: 'LimitDice',
+        name: '히트-앤-스테이',
+        short_name: 'HIT-AND-STAY',
         description: '오프라인 AI 대전 및 P2P 멀티플레이 히트앤스테이',
         theme_color: '#020617',
         background_color: '#020617',
